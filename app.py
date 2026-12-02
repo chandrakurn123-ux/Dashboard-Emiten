@@ -16,6 +16,11 @@ st.markdown(f"""<style>
 @import url('https://fonts.googleapis.com/css2?family=Source+Sans+3:wght@300;400;600;700&display=swap');
 html, body, .stApp, p, label, span, div {{font-family:'Source Sans 3',sans-serif;}}
 .stApp {{background:linear-gradient(135deg,#f6f8fb,#c6d5e5);}}
+.stApp {{color:#1c2b3a;}}
+.stApp p, .stApp li, .stApp label, .stApp h1, .stApp h2, .stApp h3, .stApp h4, .stApp td, .stApp th, .stApp strong {{color:#1c2b3a;}}
+.stApp button p, .stApp button span, [data-testid=stAlert] p {{color:inherit !important;}}
+[data-testid=stCaptionContainer], [data-testid=stCaptionContainer] * {{color:#4a5b6c !important;}}
+table.dk td, table.dk th {{color:#eee;}}
 [data-testid=stSidebar] {{background:#fff;border-right:1px solid #1c2b3a55;}}
 .block-container {{padding-top:1.2rem;max-width:1400px;}}
 div[data-testid="stVerticalBlockBorderWrapper"] {{background:#ffffffd9;border:1px solid #1c2b3a;border-radius:10px;}}
@@ -114,7 +119,7 @@ def dk(df):
 
 
 LAY = dict(paper_bgcolor="rgba(0,0,0,0)", plot_bgcolor="rgba(0,0,0,0)", margin=dict(l=0, r=0, t=34, b=0),
-           font=dict(family="Source Sans 3"), legend=dict(orientation="h", y=-0.15))
+           template="plotly_white", font=dict(family="Source Sans 3", color="#1c2b3a"), legend=dict(orientation="h", y=-0.15))
 
 # ---------------- Sidebar ----------------
 sb = st.sidebar
@@ -209,14 +214,14 @@ if page == "Overview":
         fig = go.Figure(go.Bar(x=["Komoditas", "USD/IDR", "Total"], y=[M["imp_k"], M["imp_f"], M["imp_k"] + M["imp_f"]],
                                marker_color=[SKY, SKY, NAVY], text=[f"{v:+.2f}" for v in (M["imp_k"], M["imp_f"], M["imp_k"] + M["imp_f"])]))
         fig.update_layout(**LAY, height=250, title=f"Dampak 12M ke {ticker} (pp)")
-        st.plotly_chart(fig)
+        st.plotly_chart(fig, theme=None)
     with c, st.container(border=True):
         fig = go.Figure(go.Indicator(mode="gauge+number", value=beta, number=dict(valueformat=".2f"),
                                      title=dict(text="Beta saham thd komoditas"),
                                      gauge=dict(axis=dict(range=[-1, 2]), bar=dict(color=NAVY),
                                                 steps=[dict(range=[-1, 0], color="#f0d4d6"), dict(range=[0, 2], color=SKY)])))
         fig.update_layout(**LAY, height=250)
-        st.plotly_chart(fig)
+        st.plotly_chart(fig, theme=None)
     with st.container(border=True):
         x = ["Now"] + [f"M+{i}" for i in range(1, 13)]
         j = lambda v: [last_px, *v]
@@ -226,7 +231,7 @@ if page == "Overview":
         fig.add_trace(go.Scatter(x=x, y=j(M["base"]), name="Baseline VAR", line=dict(color="#7a8aa0", dash="dot")))
         fig.add_trace(go.Scatter(x=x, y=j(M["scen"]), name="Skenario", line=dict(color=NAVY, width=3)))
         fig.update_layout(**LAY, height=340, title=f"Jalur harga {ticker} bersyarat (Rp)")
-        st.plotly_chart(fig)
+        st.plotly_chart(fig, theme=None)
     sig = "signifikan" if pbeta < .05 else "tidak signifikan"
     p_fx = M["reg"].loc["idr", "p-Val"]
     st.markdown(f"""<div class='card navy'><b>Brief & Checklist</b><ul style='margin:8px 0 0 0'>
@@ -245,13 +250,13 @@ elif page == "Harga":
             fig.add_trace(go.Scatter(x=s1.index, y=stock["Close"].rolling(w).mean().loc[s1.index], name=f"MA{w}", line=dict(width=1.3, color=c)), row=1, col=1)
         fig.add_trace(go.Bar(x=s1.index, y=s1["Volume"], name="Volume", marker_color="#9aa5b1"), row=2, col=1)
         fig.update_layout(**LAY, height=520, xaxis_rangeslider_visible=False)
-        st.plotly_chart(fig)
+        st.plotly_chart(fig, theme=None)
     with st.container(border=True):
         base = pd.concat([stock["Close"].rename(ticker)] + [s.rename(n) for n, (_, s, _) in comm.items()], axis=1).ffill().dropna().loc[s1.index[0]:]
         base = base / base.iloc[0] * 100
         fig = go.Figure([go.Scatter(x=base.index, y=base[c], name=c, line=dict(width=3 if c == ticker else 1.6, color=PAL[i % 4])) for i, c in enumerate(base.columns)])
         fig.update_layout(**LAY, height=320, title="Kinerja relatif 1 tahun (awal = 100)")
-        st.plotly_chart(fig)
+        st.plotly_chart(fig, theme=None)
 
 # ---------------- Regresi ----------------
 elif page == "Regresi HAC":
@@ -261,14 +266,14 @@ elif page == "Regresi HAC":
         fig = go.Figure(go.Scatter(x=rb.index, y=rb, line=dict(color=NAVY, width=2.5), name="Beta 24 bulan"))
         fig.add_hline(y=0, line_dash="dot", line_color="#888")
         fig.update_layout(**LAY, height=330, title="Beta bergulir saham thd komoditas (24 bulan)")
-        st.plotly_chart(fig)
+        st.plotly_chart(fig, theme=None)
         xk, ys = R["komoditas"] * 100, R["saham"] * 100
         k, b0 = np.polyfit(xk, ys, 1)
         xs = np.array([xk.min(), xk.max()])
         fig = go.Figure(go.Scatter(x=xk, y=ys, mode="markers", marker=dict(color="#d98e04", opacity=.6)))
         fig.add_trace(go.Scatter(x=xs, y=k * xs + b0, mode="lines", line=dict(color=NAVY)))
         fig.update_layout(**LAY, height=300, showlegend=False, xaxis_title="Return bulanan komoditas (%)", yaxis_title=f"Return {ticker} (%)")
-        st.plotly_chart(fig)
+        st.plotly_chart(fig, theme=None)
     with r, st.container(border=True):
         st.markdown("**Estimasi Newey-West HAC (maxlags=4)**")
         dk(M["reg"])
@@ -288,7 +293,7 @@ elif page == "Transmisi VAR":
         fig.add_trace(go.Scatter(x=t, y=100 * M["oi"][:, k, i], line=dict(color=NAVY, width=2.5), showlegend=False), row=rr, col=cc)
     fig.update_layout(**LAY, height=560)
     with st.container(border=True):
-        st.plotly_chart(fig)
+        st.plotly_chart(fig, theme=None)
     st.caption(f"IRF ortogonal (Cholesky: {' → '.join(LAB[v] for v in VARS)}), VAR(2), band 90% Monte Carlo. Akar invers maks {M['maxroot']:.3f}.")
 
 # ---------------- FEVD & ADF ----------------
@@ -298,7 +303,7 @@ elif page == "FEVD & Forecast":
         d = M["fevd"][3] * 100
         fig = go.Figure([go.Bar(x=list(range(1, 13)), y=d[:, k], name=LAB[v], marker_color=PAL[k]) for k, v in enumerate(VARS)])
         fig.update_layout(**LAY, barmode="stack", height=380, title=f"FEVD return {ticker} (% varians)", xaxis_title="Bulan")
-        st.plotly_chart(fig)
+        st.plotly_chart(fig, theme=None)
     with r, st.container(border=True):
         st.markdown("**Ringkasan skenario 12M**")
         dk(pd.DataFrame({"Awal": [last_px], "Baseline 12M": [M["base"][-1]], "Skenario 12M": [M["scen"][-1]],
