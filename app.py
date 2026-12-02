@@ -20,9 +20,15 @@ html, body, .stApp, p, label, span, div {{font-family:'Source Sans 3',sans-serif
 .stApp p, .stApp li, .stApp label, .stApp h1, .stApp h2, .stApp h3, .stApp h4, .stApp td, .stApp th, .stApp strong {{color:#1c2b3a;}}
 .stApp button p, .stApp button span, [data-testid=stAlert] p {{color:inherit !important;}}
 [data-testid=stCaptionContainer], [data-testid=stCaptionContainer] * {{color:#4a5b6c !important;}}
-table.dk td, table.dk th {{color:#eee;}}
+table.dk td, table.dk th {{color:#eee;white-space:nowrap;}}
+.tilerow {{display:flex;gap:8px;flex-wrap:wrap;}}
+.tilerow .tile {{flex:1 1 90px;min-width:0;overflow-wrap:anywhere;}}
+[data-testid=stSidebar] .stButton button {{width:100%;height:auto;min-height:2.5rem;padding:.35rem .5rem;}}
+[data-testid=stSidebar] .stButton button p {{white-space:normal;overflow:visible;text-overflow:clip;line-height:1.2;}}
+[data-baseweb="tag"] {{max-width:100% !important;height:auto !important;}}
+[data-baseweb="tag"] span {{max-width:none !important;white-space:normal !important;overflow:visible !important;text-overflow:clip !important;}}
 [data-testid=stSidebar] {{background:#fff;border-right:1px solid #1c2b3a55;}}
-.block-container {{padding-top:1.2rem;max-width:1400px;}}
+.block-container {{padding-top:4.2rem;max-width:1400px;}}
 div[data-testid="stVerticalBlockBorderWrapper"] {{background:#ffffffd9;border:1px solid #1c2b3a;border-radius:10px;}}
 .card {{background:#fff;border:1px solid #1c2b3a;border-radius:10px;padding:16px 18px;margin-bottom:14px;}}
 .card.navy {{background:{NAVY};color:#fff;border-color:{NAVY};}}
@@ -147,11 +153,18 @@ def dk(df):
     rows = "".join("<tr><td>" + str(i) + "</td>" + "".join(
         f"<td>{v:,.4f}</td>" if isinstance(v, (float, np.floating)) else f"<td>{v}</td>" for v in r) + "</tr>"
         for i, r in zip(df.index, df.itertuples(index=False)))
-    st.markdown(f"<table class='dk'><tr>{head}</tr>{rows}</table>", unsafe_allow_html=True)
+    st.markdown(f"<div style='overflow-x:auto'><table class='dk'><tr>{head}</tr>{rows}</table></div>", unsafe_allow_html=True)
 
 
-LAY = dict(paper_bgcolor="rgba(0,0,0,0)", plot_bgcolor="rgba(0,0,0,0)", margin=dict(l=0, r=0, t=34, b=0),
+LAY = dict(paper_bgcolor="rgba(0,0,0,0)", plot_bgcolor="rgba(0,0,0,0)", margin=dict(l=10, r=10, t=44, b=36),
            template="plotly_white", font=dict(family="Source Sans 3", color="#1c2b3a"), legend=dict(orientation="h", y=-0.15))
+
+def show(fig):
+    fig.update_xaxes(automargin=True)
+    fig.update_yaxes(automargin=True)
+    fig.update_layout(title_x=0.02, title_xanchor="left", title_font_size=15)
+    st.plotly_chart(fig, theme=None)
+
 
 # ---------------- Sidebar ----------------
 sb = st.sidebar
@@ -177,8 +190,8 @@ def preset(k, f):
 sb.caption("Preset cepat")
 c1, c2 = sb.columns(2)
 c1.button("Baseline", on_click=preset, args=(0, 0))
-c2.button("Komoditas +10%", on_click=preset, args=(10, 0))
-c1.button("Komoditas −10%", on_click=preset, args=(-10, 0))
+c2.button("Komod. +10%", on_click=preset, args=(10, 0))
+c1.button("Komod. −10%", on_click=preset, args=(-10, 0))
 c2.button("IDR +5%", on_click=preset, args=(0, 5))
 if sb.button("Perbarui data"):
     st.cache_data.clear()
@@ -241,25 +254,26 @@ page = st.radio("nav", ["Overview", "Harga", "Regresi HAC", "Transmisi VAR", "FE
 if page == "Overview":
     a, b, c = st.columns([1.1, 1, 1])
     with a:
-        ctile = (f"<div class='tile' style='flex:1'>{list(comm)[0]}<br><b>{next(iter(comm.values()))[1].iloc[-1]:,.2f}</b></div>" if comm else "")
+        ctile = (f"<div class='tile'>{list(comm)[0]}<br><b>{next(iter(comm.values()))[1].iloc[-1]:,.2f}</b></div>" if comm else "")
         st.markdown(f"""<div class='card navy'><b>Snapshot Skenario</b><div class='lbl' style='color:#cfe0f2'>Horizon 12 bulan</div>
         <div class='big' style='color:#fff;font-size:2.8rem'>Rp {M['scen'][-1]:,.0f}</div>
         <div class='tile' style='margin:8px 0'>vs baseline Rp {M['base'][-1]:,.0f} ({d12:+.1f}%)</div>
-        <div style='display:flex;gap:8px'>{ctile}
-        <div class='tile' style='flex:1'>USD/IDR<br><b>{fx['Close'].iloc[-1]:,.0f}</b></div>
-        <div class='tile' style='flex:1'>IHSG<br><b>{mk['Close'].iloc[-1]:,.0f}</b></div></div></div>""", unsafe_allow_html=True)
+        <div class='tilerow'>{ctile}
+        <div class='tile'>USD/IDR<br><b>{fx['Close'].iloc[-1]:,.0f}</b></div>
+        <div class='tile'>IHSG<br><b>{mk['Close'].iloc[-1]:,.0f}</b></div></div></div>""", unsafe_allow_html=True)
     with b, st.container(border=True):
         fig = go.Figure(go.Bar(x=["Komoditas", "USD/IDR", "Total"], y=[M["imp_k"], M["imp_f"], M["imp_k"] + M["imp_f"]],
                                marker_color=[SKY, SKY, NAVY], text=[f"{v:+.2f}" for v in (M["imp_k"], M["imp_f"], M["imp_k"] + M["imp_f"])]))
         fig.update_layout(**LAY, height=250, title=f"Dampak 12M ke {ticker} (pp)")
-        st.plotly_chart(fig, theme=None)
+        show(fig)
     with c, st.container(border=True):
-        fig = go.Figure(go.Indicator(mode="gauge+number", value=beta, number=dict(valueformat=".2f"),
-                                     title=dict(text=f"Beta saham thd {LAB[FAC].lower()}"),
+        fig = go.Figure(go.Indicator(mode="gauge+number", value=beta, number=dict(valueformat=".2f", font=dict(size=38)),
+                                     title=dict(text=f"Beta thd {LAB[FAC].lower()}", font=dict(size=14)),
                                      gauge=dict(axis=dict(range=[-1, 2]), bar=dict(color=NAVY),
                                                 steps=[dict(range=[-1, 0], color="#f0d4d6"), dict(range=[0, 2], color=SKY)])))
         fig.update_layout(**LAY, height=250)
-        st.plotly_chart(fig, theme=None)
+        fig.update_layout(margin=dict(l=30, r=30, t=60, b=10))
+        show(fig)
     with st.container(border=True):
         x = ["Now"] + [f"M+{i}" for i in range(1, 13)]
         j = lambda v: [last_px, *v]
@@ -269,7 +283,7 @@ if page == "Overview":
         fig.add_trace(go.Scatter(x=x, y=j(M["base"]), name="Baseline VAR", line=dict(color="#7a8aa0", dash="dot")))
         fig.add_trace(go.Scatter(x=x, y=j(M["scen"]), name="Skenario", line=dict(color=NAVY, width=3)))
         fig.update_layout(**LAY, height=340, title=f"Jalur harga {ticker} bersyarat (Rp)")
-        st.plotly_chart(fig, theme=None)
+        show(fig)
     sig = "signifikan" if pbeta < .05 else "tidak signifikan"
     p_fx = M["reg"].loc["idr", "p-Val"]
     st.markdown(f"""<div class='card navy'><b>Brief & Checklist</b><ul style='margin:8px 0 0 0'>
@@ -288,13 +302,13 @@ elif page == "Harga":
             fig.add_trace(go.Scatter(x=s1.index, y=stock["Close"].rolling(w).mean().loc[s1.index], name=f"MA{w}", line=dict(width=1.3, color=c)), row=1, col=1)
         fig.add_trace(go.Bar(x=s1.index, y=s1["Volume"], name="Volume", marker_color="#9aa5b1"), row=2, col=1)
         fig.update_layout(**LAY, height=520, xaxis_rangeslider_visible=False)
-        st.plotly_chart(fig, theme=None)
+        show(fig)
     with st.container(border=True):
         base = pd.concat([stock["Close"].rename(ticker)] + [s.rename(n) for n, (_, s, _) in comm.items()], axis=1).ffill().dropna().loc[s1.index[0]:]
         base = base / base.iloc[0] * 100
         fig = go.Figure([go.Scatter(x=base.index, y=base[c], name=c, line=dict(width=3 if c == ticker else 1.6, color=PAL[i % 4])) for i, c in enumerate(base.columns)])
         fig.update_layout(**LAY, height=320, title="Kinerja relatif 1 tahun (awal = 100)")
-        st.plotly_chart(fig, theme=None)
+        show(fig)
 
 # ---------------- Regresi ----------------
 elif page == "Regresi HAC":
@@ -304,14 +318,14 @@ elif page == "Regresi HAC":
         fig = go.Figure(go.Scatter(x=rb.index, y=rb, line=dict(color=NAVY, width=2.5), name="Beta 24 bulan"))
         fig.add_hline(y=0, line_dash="dot", line_color="#888")
         fig.update_layout(**LAY, height=330, title=f"Beta bergulir saham thd {LAB[FAC].lower()} (24 bulan)")
-        st.plotly_chart(fig, theme=None)
+        show(fig)
         xk, ys = R[FAC] * 100, R["saham"] * 100
         k, b0 = np.polyfit(xk, ys, 1)
         xs = np.array([xk.min(), xk.max()])
         fig = go.Figure(go.Scatter(x=xk, y=ys, mode="markers", marker=dict(color="#d98e04", opacity=.6)))
         fig.add_trace(go.Scatter(x=xs, y=k * xs + b0, mode="lines", line=dict(color=NAVY)))
         fig.update_layout(**LAY, height=300, showlegend=False, xaxis_title=f"Return bulanan {LAB[FAC].lower()} (%)", yaxis_title=f"Return {ticker} (%)")
-        st.plotly_chart(fig, theme=None)
+        show(fig)
     with r, st.container(border=True):
         st.markdown("**Estimasi Newey-West HAC (maxlags=4)**")
         dk(M["reg"])
@@ -331,7 +345,7 @@ elif page == "Transmisi VAR":
         fig.add_trace(go.Scatter(x=t, y=100 * M["oi"][:, k, i], line=dict(color=NAVY, width=2.5), showlegend=False), row=rr, col=cc)
     fig.update_layout(**LAY, height=560)
     with st.container(border=True):
-        st.plotly_chart(fig, theme=None)
+        show(fig)
     st.caption(f"IRF ortogonal (Cholesky: {' → '.join(LAB[v] for v in VARS)}), VAR(2), band 90% Monte Carlo. Akar invers maks {M['maxroot']:.3f}.")
 
 # ---------------- FEVD & ADF ----------------
@@ -341,7 +355,7 @@ elif page == "FEVD & Forecast":
         d = M["fevd"][len(VARS) - 1] * 100
         fig = go.Figure([go.Bar(x=list(range(1, 13)), y=d[:, k], name=LAB[v], marker_color=PAL[k]) for k, v in enumerate(VARS)])
         fig.update_layout(**LAY, barmode="stack", height=380, title=f"FEVD return {ticker} (% varians)", xaxis_title="Bulan")
-        st.plotly_chart(fig, theme=None)
+        show(fig)
     with r, st.container(border=True):
         st.markdown("**Ringkasan skenario 12M**")
         dk(pd.DataFrame({"Awal": [last_px], "Baseline 12M": [M["base"][-1]], "Skenario 12M": [M["scen"][-1]],
