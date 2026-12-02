@@ -44,15 +44,39 @@ div[role=radiogroup] label:has(input:checked) p {{color:#fff;}}
 
 COMMODITIES = {
     "Batu bara Newcastle": (["MTF=F"], "USD", "USD/ton"),
-    "Emas": (["GC=F"], "USD", "USD/oz"),
-    "Perak": (["SI=F"], "USD", "USD/oz"),
-    "Tembaga": (["HG=F"], "USD", "USD/lb"),
-    "Nikel": (["NI=F", "JJN"], "USD", "USD"),
     "Minyak WTI": (["CL=F"], "USD", "USD/bbl"),
     "Minyak Brent": (["BZ=F"], "USD", "USD/bbl"),
     "Gas alam": (["NG=F"], "USD", "USD/MMBtu"),
+    "Bensin (RBOB)": (["RB=F"], "USD", "USD/gal"),
+    "Emas": (["GC=F"], "USD", "USD/oz"),
+    "Perak": (["SI=F"], "USD", "USD/oz"),
+    "Platinum": (["PL=F"], "USD", "USD/oz"),
+    "Tembaga": (["HG=F"], "USD", "USD/lb"),
+    "Nikel": (["NI=F", "JJN"], "USD", "USD"),
+    "Aluminium": (["ALI=F"], "USD", "USD/ton"),
     "CPO (minyak sawit)": (["FCPO=F", "PO=F"], "MYR", "MYR/ton"),
+    "Gula": (["SB=F"], "USD", "USc/lb"),
+    "Kopi": (["KC=F"], "USD", "USc/lb"),
+    "Kakao": (["CC=F"], "USD", "USD/ton"),
+    "Gandum": (["ZW=F"], "USD", "USc/bu"),
+    "Jagung": (["ZC=F"], "USD", "USc/bu"),
+    "Kedelai": (["ZS=F"], "USD", "USc/bu"),
+    "Minyak kedelai": (["ZL=F"], "USD", "USc/lb"),
+    "Beras": (["ZR=F"], "USD", "USD/cwt"),
+    "Kapas": (["CT=F"], "USD", "USc/lb"),
+    "Susu (Kelas III)": (["DC=F"], "USD", "USD/cwt"),
+    "Daging sapi (live cattle)": (["LE=F"], "USD", "USc/lb"),
+    "Daging babi (lean hogs)": (["HE=F"], "USD", "USc/lb"),
+    "Jus jeruk": (["OJ=F"], "USD", "USc/lb"),
 }
+GROUPS = {
+    "Energi": ["Batu bara Newcastle", "Minyak WTI", "Minyak Brent", "Gas alam", "Bensin (RBOB)"],
+    "Logam": ["Emas", "Perak", "Platinum", "Tembaga", "Nikel", "Aluminium"],
+    "Pangan & consumer": ["CPO (minyak sawit)", "Gula", "Kopi", "Kakao", "Gandum", "Jagung", "Kedelai", "Minyak kedelai",
+                          "Beras", "Kapas", "Susu (Kelas III)", "Daging sapi (live cattle)", "Daging babi (lean hogs)", "Jus jeruk"],
+}
+GRP = {n: g for g, ns in GROUPS.items() for n in ns}
+OPTIONS = [n for ns in GROUPS.values() for n in ns]
 EMITEN = {
     "ADRO.JK": ["Batu bara Newcastle"], "PTBA.JK": ["Batu bara Newcastle"],
     "ITMG.JK": ["Batu bara Newcastle"], "BUMI.JK": ["Batu bara Newcastle"],
@@ -60,6 +84,11 @@ EMITEN = {
     "MDKA.JK": ["Emas", "Tembaga"], "AMMN.JK": ["Tembaga", "Emas"],
     "MEDC.JK": ["Minyak Brent", "Gas alam"], "PGAS.JK": ["Gas alam"],
     "AALI.JK": ["CPO (minyak sawit)"], "LSIP.JK": ["CPO (minyak sawit)"],
+    "SMAR.JK": ["CPO (minyak sawit)", "Minyak kedelai"], "DSNG.JK": ["CPO (minyak sawit)"],
+    "ICBP.JK": ["Gandum"], "INDF.JK": ["Gandum", "CPO (minyak sawit)"],
+    "MYOR.JK": ["Gandum", "Gula", "Kopi", "Kakao"], "TBLA.JK": ["Gula", "CPO (minyak sawit)"],
+    "ULTJ.JK": ["Susu (Kelas III)", "Gula"], "CMRY.JK": ["Susu (Kelas III)", "Kakao"],
+    "CPIN.JK": ["Jagung", "Kedelai"], "JPFA.JK": ["Jagung", "Kedelai"],
 }
 VARS = ["komoditas", "idr", "ihsg", "saham"]
 LAB = {"komoditas": "Komoditas", "idr": "USD/IDR", "ihsg": "IHSG", "saham": "Saham"}
@@ -85,7 +114,10 @@ def load(tickers: tuple, period: str = "10y"):
 @st.cache_data(ttl=900, show_spinner="Mengestimasi OLS-HAC, VAR, IRF…")
 def fit(R: pd.DataFrame, sk: float, sf: float, last_px: float):
     h = 12
-    ols = sm.OLS(R["saham"], sm.add_constant(R[["komoditas", "idr", "ihsg"]])).fit(cov_type="HAC", cov_kwds={"maxlags": 4})
+    cols = list(R.columns)
+    si, fi = cols.index("saham"), cols.index("idr")
+    ki = cols.index("komoditas") if "komoditas" in cols else None
+    ols = sm.OLS(R["saham"], sm.add_constant(R[[c for c in cols if c != "saham"]])).fit(cov_type="HAC", cov_kwds={"maxlags": 4})
     reg = pd.DataFrame({"Koef": ols.params, "HAC SE": ols.bse, "t-Stat": ols.tvalues, "p-Val": ols.pvalues})
     reg.index.name = "Param"
     res = VAR(R).fit(2)
@@ -93,12 +125,12 @@ def fit(R: pd.DataFrame, sk: float, sf: float, last_px: float):
     oi = irf.orth_irfs
     lo, hi = irf.errband_mc(orth=True, repl=200, signif=0.1, seed=1)
     point, flo, fhi = res.forecast_interval(R.values[-res.k_ar:], h, alpha=0.1)
-    ek = oi[:h, 3, 0] / oi[0, 0, 0] * np.log1p(sk / 100)   # dampak shock komoditas pada return saham
-    ef = oi[:h, 3, 1] / oi[0, 1, 1] * np.log1p(sf / 100)   # dampak shock USD/IDR
-    base = np.cumsum(point[:, 3])
+    ek = oi[:h, si, ki] / oi[0, ki, ki] * np.log1p(sk / 100) if ki is not None else np.zeros(h)   # dampak shock komoditas
+    ef = oi[:h, si, fi] / oi[0, fi, fi] * np.log1p(sf / 100)   # dampak shock USD/IDR
+    base = np.cumsum(point[:, si])
     px = lambda c: last_px * np.exp(c)
     adf = []
-    for v in VARS:
+    for v in cols:
         lv, d = R[v].cumsum(), R[v]
         a, b = adfuller(lv, autolag="AIC"), adfuller(d, autolag="AIC")
         order = "I(0) Stationary" if a[1] < .05 else ("I(1) Diff-Stationary" if b[1] < .05 else "Non-stationary")
@@ -106,7 +138,7 @@ def fit(R: pd.DataFrame, sk: float, sf: float, last_px: float):
     adf = pd.DataFrame(adf, columns=["variabel", "level_adf", "level_p", "diff_adf", "diff_p", "integrasi"]).set_index("variabel")
     return dict(reg=reg, r2=ols.rsquared, n=int(ols.nobs), oi=oi, lo=lo, hi=hi, fevd=res.fevd(h).decomp,
                 maxroot=float(1 / np.abs(res.roots).min()), adf=adf,
-                base=px(base), scen=px(base + np.cumsum(ek + ef)), lo_p=px(np.cumsum(flo[:, 3])), hi_p=px(np.cumsum(fhi[:, 3])),
+                base=px(base), scen=px(base + np.cumsum(ek + ef)), lo_p=px(np.cumsum(flo[:, si])), hi_p=px(np.cumsum(fhi[:, si])),
                 imp_k=100 * np.cumsum(ek)[-1], imp_f=100 * np.cumsum(ef)[-1])
 
 
@@ -129,10 +161,12 @@ if pilihan == "Lainnya…":
     ticker, default = sb.text_input("Kode saham (mis. BBCA.JK)", "BBCA.JK").strip().upper(), []
 else:
     ticker, default = pilihan, EMITEN[pilihan]
-chosen = sb.multiselect("Komoditas terkait", list(COMMODITIES), default=default, key=f"komoditas_{ticker}")
+chosen = sb.multiselect("Komoditas terkait (opsional)", OPTIONS, default=default, key=f"komoditas_{ticker}",
+                        format_func=lambda n: f"{GRP[n]} · {n}",
+                        help="Kosongkan untuk mode tanpa komoditas: model memakai USD/IDR dan IHSG saja.")
 st.session_state.setdefault("k_shock", 10)
 st.session_state.setdefault("fx_shock", 0)
-k_shock = sb.slider("Shock harga komoditas (%)", -30, 30, key="k_shock")
+k_shock = sb.slider("Shock harga komoditas (%)", -30, 30, key="k_shock", disabled=not chosen)
 fx_shock = sb.slider("Shock depresiasi USD/IDR (%)", -10, 10, key="fx_shock")
 
 
@@ -150,9 +184,6 @@ if sb.button("Perbarui data"):
     st.cache_data.clear()
 
 # ---------------- Data ----------------
-if not chosen:
-    st.info("Pilih minimal satu komoditas di sidebar.")
-    st.stop()
 _, stock = load((ticker,))
 _, mk = load(("^JKSE",))
 _, fx = load(("USDIDR=X",))
@@ -167,33 +198,40 @@ for n in chosen:
         st.warning(f"Data {n} tidak tersedia di Yahoo Finance (dicoba: {', '.join(cands)}).")
     else:
         comm[n] = (t, df["Close"], unit)
-if not comm:
-    st.stop()
+if chosen and not comm:
+    st.warning("Tidak ada data komoditas yang bisa dimuat; dashboard ditampilkan tanpa komoditas.")
 
+HAS = bool(comm)
+VARS = (["komoditas"] if HAS else []) + ["idr", "ihsg", "saham"]
+FAC = "komoditas" if HAS else "ihsg"   # faktor utama untuk beta
+k_eff = int(k_shock) if HAS else 0
 lr = lambda s: np.log(s.resample("ME").last()).diff()
-R = pd.concat({"komoditas": pd.concat([lr(s) for _, s, _ in comm.values()], axis=1).mean(axis=1),
-               "idr": lr(fx["Close"]), "ihsg": lr(mk["Close"]), "saham": lr(stock["Close"])}, axis=1).dropna()[VARS]
+parts = {"idr": lr(fx["Close"]), "ihsg": lr(mk["Close"]), "saham": lr(stock["Close"])}
+if HAS:
+    parts = {"komoditas": pd.concat([lr(s) for _, s, _ in comm.values()], axis=1).mean(axis=1), **parts}
+R = pd.concat(parts, axis=1).dropna()[VARS]
 if len(R) < 48:
     st.error(f"Data bulanan bersama hanya {len(R)} observasi (butuh minimal 48). Coba emiten/komoditas lain.")
     st.stop()
 
 last_px = float(stock["Close"].iloc[-1])
-M = fit(R, float(k_shock), float(fx_shock), last_px)
-beta, pbeta = M["reg"].loc["komoditas", "Koef"], M["reg"].loc["komoditas", "p-Val"]
+M = fit(R, float(k_eff), float(fx_shock), last_px)
+beta, pbeta = M["reg"].loc[FAC, "Koef"], M["reg"].loc[FAC, "p-Val"]
 d12 = (M["scen"][-1] / M["base"][-1] - 1) * 100
 stance = "Positif" if d12 > 3 else ("Negatif" if d12 < -3 else "Netral")
 
 # ---------------- Header ----------------
+ctxt = f"Komoditas: {', '.join(comm)}" if comm else "Tanpa komoditas"
 hl, hr = st.columns([3, 1.4])
 with hl:
     st.markdown(f"<h1 style='margin:0;color:#1c2b3a'>{ticker} Equity–Commodity Cockpit</h1>"
                 f"<div class='lbl' style='margin-bottom:10px'>Transmisi harga komoditas dan kurs ke saham · OLS-HAC, SVAR, FEVD · {R.index[0]:%b %Y}–{R.index[-1]:%b %Y}</div>"
                 f"<span class='pill'>Harga Rp {last_px:,.0f}</span><span class='pill'>Skenario 12M Rp {M['scen'][-1]:,.0f}</span>"
-                f"<span class='pill out'>Komoditas: {', '.join(comm)}</span><span class='pill out'>Stance: {stance}</span>",
+                f"<span class='pill out'>{ctxt}</span><span class='pill out'>Stance: {stance}</span>",
                 unsafe_allow_html=True)
 with hr:
     k1, k2, k3 = st.columns(3)
-    for col, v, l in ((k1, f"{M['n']}", "Obs bulanan"), (k2, f"{M['r2']*100:.1f}%", "R² OLS"), (k3, f"{beta:.2f}", "Beta komoditas")):
+    for col, v, l in ((k1, f"{M['n']}", "Obs bulanan"), (k2, f"{M['r2']*100:.1f}%", "R² OLS"), (k3, f"{beta:.2f}", "Beta " + LAB[FAC].lower())):
         col.markdown(f"<div class='big' style='text-align:right'>{v}</div><div class='lbl' style='text-align:right'>{l}</div>", unsafe_allow_html=True)
 
 page = st.radio("nav", ["Overview", "Harga", "Regresi HAC", "Transmisi VAR", "FEVD & Forecast", "Policy Memo"],
@@ -203,11 +241,11 @@ page = st.radio("nav", ["Overview", "Harga", "Regresi HAC", "Transmisi VAR", "FE
 if page == "Overview":
     a, b, c = st.columns([1.1, 1, 1])
     with a:
-        first = next(iter(comm.values()))
+        ctile = (f"<div class='tile' style='flex:1'>{list(comm)[0]}<br><b>{next(iter(comm.values()))[1].iloc[-1]:,.2f}</b></div>" if comm else "")
         st.markdown(f"""<div class='card navy'><b>Snapshot Skenario</b><div class='lbl' style='color:#cfe0f2'>Horizon 12 bulan</div>
         <div class='big' style='color:#fff;font-size:2.8rem'>Rp {M['scen'][-1]:,.0f}</div>
         <div class='tile' style='margin:8px 0'>vs baseline Rp {M['base'][-1]:,.0f} ({d12:+.1f}%)</div>
-        <div style='display:flex;gap:8px'><div class='tile' style='flex:1'>{list(comm)[0]}<br><b>{first[1].iloc[-1]:,.2f}</b></div>
+        <div style='display:flex;gap:8px'>{ctile}
         <div class='tile' style='flex:1'>USD/IDR<br><b>{fx['Close'].iloc[-1]:,.0f}</b></div>
         <div class='tile' style='flex:1'>IHSG<br><b>{mk['Close'].iloc[-1]:,.0f}</b></div></div></div>""", unsafe_allow_html=True)
     with b, st.container(border=True):
@@ -217,7 +255,7 @@ if page == "Overview":
         st.plotly_chart(fig, theme=None)
     with c, st.container(border=True):
         fig = go.Figure(go.Indicator(mode="gauge+number", value=beta, number=dict(valueformat=".2f"),
-                                     title=dict(text="Beta saham thd komoditas"),
+                                     title=dict(text=f"Beta saham thd {LAB[FAC].lower()}"),
                                      gauge=dict(axis=dict(range=[-1, 2]), bar=dict(color=NAVY),
                                                 steps=[dict(range=[-1, 0], color="#f0d4d6"), dict(range=[0, 2], color=SKY)])))
         fig.update_layout(**LAY, height=250)
@@ -235,9 +273,9 @@ if page == "Overview":
     sig = "signifikan" if pbeta < .05 else "tidak signifikan"
     p_fx = M["reg"].loc["idr", "p-Val"]
     st.markdown(f"""<div class='card navy'><b>Brief & Checklist</b><ul style='margin:8px 0 0 0'>
-    <li>Beta komoditas {beta:.2f} ({sig}, p={pbeta:.3f}); R² {M['r2']*100:.1f}%.</li>
+    <li>Beta {LAB[FAC].lower()} {beta:.2f} ({sig}, p={pbeta:.3f}); R² {M['r2']*100:.1f}%.</li>
     <li>Eksposur kurs USD/IDR {M['reg'].loc['idr','Koef']:.2f} ({'signifikan' if p_fx < .05 else 'tidak signifikan'}).</li>
-    <li>Skenario komoditas {k_shock:+d}% dan IDR {fx_shock:+d}% menggeser harga 12M {d12:+.1f}% terhadap baseline → {stance}.</li>
+    <li>Skenario komoditas {k_eff:+d}% dan IDR {fx_shock:+d}% menggeser harga 12M {d12:+.1f}% terhadap baseline → {stance}.</li>
     <li>Stabilitas VAR: akar invers maks {M['maxroot']:.3f} ({'stabil' if M['maxroot'] < 1 else 'TIDAK stabil'}).</li></ul></div>""", unsafe_allow_html=True)
 
 # ---------------- Harga ----------------
@@ -262,22 +300,22 @@ elif page == "Harga":
 elif page == "Regresi HAC":
     l, r = st.columns([1.5, 1])
     with l, st.container(border=True):
-        rb = (R["saham"].rolling(24).cov(R["komoditas"]) / R["komoditas"].rolling(24).var()).dropna()
+        rb = (R["saham"].rolling(24).cov(R[FAC]) / R[FAC].rolling(24).var()).dropna()
         fig = go.Figure(go.Scatter(x=rb.index, y=rb, line=dict(color=NAVY, width=2.5), name="Beta 24 bulan"))
         fig.add_hline(y=0, line_dash="dot", line_color="#888")
-        fig.update_layout(**LAY, height=330, title="Beta bergulir saham thd komoditas (24 bulan)")
+        fig.update_layout(**LAY, height=330, title=f"Beta bergulir saham thd {LAB[FAC].lower()} (24 bulan)")
         st.plotly_chart(fig, theme=None)
-        xk, ys = R["komoditas"] * 100, R["saham"] * 100
+        xk, ys = R[FAC] * 100, R["saham"] * 100
         k, b0 = np.polyfit(xk, ys, 1)
         xs = np.array([xk.min(), xk.max()])
         fig = go.Figure(go.Scatter(x=xk, y=ys, mode="markers", marker=dict(color="#d98e04", opacity=.6)))
         fig.add_trace(go.Scatter(x=xs, y=k * xs + b0, mode="lines", line=dict(color=NAVY)))
-        fig.update_layout(**LAY, height=300, showlegend=False, xaxis_title="Return bulanan komoditas (%)", yaxis_title=f"Return {ticker} (%)")
+        fig.update_layout(**LAY, height=300, showlegend=False, xaxis_title=f"Return bulanan {LAB[FAC].lower()} (%)", yaxis_title=f"Return {ticker} (%)")
         st.plotly_chart(fig, theme=None)
     with r, st.container(border=True):
         st.markdown("**Estimasi Newey-West HAC (maxlags=4)**")
         dk(M["reg"])
-        st.markdown(f"<div class='lbl' style='margin-top:10px'>Model: return {ticker} = c + β·komoditas + γ·USD/IDR + δ·IHSG. "
+        st.markdown(f"<div class='lbl' style='margin-top:10px'>Model: return {ticker} = c + {' + '.join(LAB[v] for v in VARS[:-1])}. "
                     f"R² {M['r2']:.3f}, {M['n']} observasi bulanan. Komoditas = rata-rata log-return komoditas terpilih.</div>", unsafe_allow_html=True)
 
 # ---------------- VAR / IRF ----------------
@@ -300,7 +338,7 @@ elif page == "Transmisi VAR":
 elif page == "FEVD & Forecast":
     l, r = st.columns([1.2, 1])
     with l, st.container(border=True):
-        d = M["fevd"][3] * 100
+        d = M["fevd"][len(VARS) - 1] * 100
         fig = go.Figure([go.Bar(x=list(range(1, 13)), y=d[:, k], name=LAB[v], marker_color=PAL[k]) for k, v in enumerate(VARS)])
         fig.update_layout(**LAY, barmode="stack", height=380, title=f"FEVD return {ticker} (% varians)", xaxis_title="Bulan")
         st.plotly_chart(fig, theme=None)
@@ -319,7 +357,7 @@ else:
 **Tanggal data:** {R.index[-1]:%Y-%m-%d} | **Horizon:** 12 bulan | **Sampel:** {M['n']} observasi bulanan
 
 ## 1. Asumsi skenario
-- Shock harga komoditas ({', '.join(comm)}): **{k_shock:+d}%**
+- Shock harga komoditas ({', '.join(comm) or 'tanpa komoditas'}): **{k_eff:+d}%**
 - Shock depresiasi USD/IDR: **{fx_shock:+d}%**
 
 ## 2. Hasil
@@ -332,7 +370,7 @@ else:
 | Dampak komoditas / kurs (pp) | {M['imp_k']:+.2f} / {M['imp_f']:+.2f} |
 
 ## 3. Diagnostik
-- Beta komoditas {beta:.2f} (p={pbeta:.3f}), R² {M['r2']:.3f} (OLS, Newey-West HAC).
+- Beta {LAB[FAC].lower()} {beta:.2f} (p={pbeta:.3f}), R² {M['r2']:.3f} (OLS, Newey-West HAC).
 - VAR(2) {'stabil' if M['maxroot'] < 1 else 'tidak stabil'}, akar invers maks {M['maxroot']:.3f}.
 
 ## 4. Kesimpulan
